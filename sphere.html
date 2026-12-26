@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Bioluminescent Sphere</title>
+  <style>
+    :root {
+      --bg: #0D0F14;
+      --pill-bg: rgba(18, 21, 30, 0.72);
+      --pill-border: rgba(255, 255, 255, 0.12);
+      --ink: #eef2ff;
+      --ink-dim: rgba(238, 242, 255, 0.62);
+      --cyan: #5eead4;
+      --violet: #a78bfa;
+      --amber: #fbbf24;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      touch-action: none;
+      user-select: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: grab;
+    }
+
+    canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Minimal floating control pill */
+    .dock {
+      position: fixed;
+      left: 50%;
+      bottom: max(20px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 10;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      border: 1px solid var(--pill-border);
+      backdrop-filter: blur(18px) saturate(1.4);
+      -webkit-backdrop-filter: blur(18px) saturate(1.4);
+      box-shadow: 0 18px 44px -16px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .dock-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 40px;
+      min-width: 40px;
+      padding: 0 12px;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--ink-dim);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease, transform 0.18s ease;
+    }
+
+    .dock-btn:hover {
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .dock-btn:active {
+      transform: scale(0.95);
+    }
+
+    .dock-btn:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    .dock-btn[aria-pressed="true"] {
+      color: #0b0e14;
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      border-color: rgba(255, 255, 255, 0.35);
+      box-shadow: 0 0 20px rgba(94, 234, 212, 0.35);
+    }
+
+    .mode-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .mode-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.35;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+
+    .mode-dot.is-active {
+      opacity: 1;
+      transform: scale(1.35);
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene" aria-label="Interactive 3D bioluminescent sphere"></canvas>
+
+  <div class="dock" role="group" aria-label="Sphere controls">
+    <!-- 1. Sound Toggle -->
+    <button
+      type="button"
+      class="dock-btn"
+      id="soundBtn"
+      aria-pressed="false"
+      aria-label="Toggle ambient audio"
+      title="Sound (muted by default)"
+    >
+      <svg id="soundIconOff" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+        <line x1="23" y1="9" x2="17" y2="15"/>
+        <line x1="17" y1="9" x2="23" y2="15"/>
+      </svg>
+      <svg id="soundIconOn" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;">
+        <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+      </svg>
+      <span class="sr-only">Sound</span>
+    </button>
+
+    <!-- 2. Mode Switcher (Particles / Wireframe / Liquid) -->
+    <button
+      type="button"
+      class="dock-btn"
+      id="modeBtn"
+      aria-label="Switch sphere mode: Particles"
+      title="Mode: Particles"
+    >
+      <span id="modeLabel">Particles</span>
+      <span class="mode-dots" aria-hidden="true">
+        <span class="mode-dot is-active" data-idx="0"></span>
+        <span class="mode-dot" data-idx="1"></span>
+        <span class="mode-dot" data-idx="2"></span>
+      </span>
+    </button>
+
+    <!-- 3. Calm / Reset Button -->
+    <button
+      type="button"
+      class="dock-btn"
+      id="calmBtn"
+      aria-label="Calm sphere to breathing rhythm"
+      title="Calm / Reset"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"/>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+      </svg>
+      <span class="sr-only">Calm</span>
+    </button>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const soundBtn = document.getElementById('soundBtn');
+      const soundIconOff = document.getElementById('soundIconOff');
+      const soundIconOn = document.getElementById('soundIconOn');
+      const modeBtn = document.getElementById('modeBtn');
+      const modeLabel = document.getElementById('modeLabel');
+      const modeDots = Array.from(document.querySelectorAll('.mode-dot'));
+      const calmBtn = document.getElementById('calmBtn');
+
+      const MODES = ['Particles', 'Wireframe', 'Liquid'];
+      let modeIndex = 0;
+
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let sphereRadius = 180;
+
+      // Resize canvas to match DPI and keep sphere proportions responsive
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        sphereRadius = Math.min(width, height) * 0.27;
+      }
+      window.addEventListener('resize', resize, { passive: true });
+      resize();
+
+      // Fibonacci sphere distribution for the Particles mode
+      const PARTICLE_COUNT = 520;
+      const particles = [];
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const y = 1 - (i / (PARTICLE_COUNT - 1)) * 2;
+        const r = Math.sqrt(Math.max(0, 1 - y * y));
+        const theta = goldenAngle * i;
+        particles.push({
+          x: Math.cos(theta) * r,
+          y,
+          z: Math.sin(theta) * r,
+          phase: (i * 0.37) % (Math.PI * 2),
+          size: 1.2 + (i % 4) * 0.55
+        });
+      }
+
+      // Normalized icosahedron vertices & edges for the Wireframe mode
+      const phi = (1 + Math.sqrt(5)) / 2;
+      const rawVerts = [
+        [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
+        [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
+        [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1]
+      ].map(([x, y, z]) => {
+        const len = Math.hypot(x, y, z);
+        return { x: x / len, y: y / len, z: z / len };
+      });
+
+      const icoEdges = [];
+      for (let i = 0; i < rawVerts.length; i++) {
+        for (let j = i + 1; j < rawVerts.length; j++) {
+          const d = Math.hypot(
+            rawVerts[i].x - rawVerts[j].x,
+            rawVerts[i].y - rawVerts[j].y,
+            rawVerts[i].z - rawVerts[j].z
+          );
+          if (d < 1.15) icoEdges.push([i, j]);
+        }
+      }
+
+      // Rotation & inertia state
+      let rotX = 0.25;
+      let rotY = 0.0;
+      let velX = 0.0022;
+      let velY = 0.0045;
+      let calmTargetActive = false;
+      let smoothSpeed = 0.005;
+
+      // Pointer drag, trail, and ripple state
+      let isDragging = false;
+      let lastX = 0;
+      let lastY = 0;
+      let lastTime = 0;
+      const trail = [];
+      const ripples = [];
+
+      function spawnRipple(x, y, energy = 1) {
+        ripples.push({
+          x,
+          y,
+          radius: 8,
+          maxRadius: Math.min(width, height) * (0.22 + energy * 0.14),
+          alpha: 0.65 * Math.min(1.2, energy),
+          hueShift: Math.min(1, energy)
+        });
+      }
+
+      // Optional Web Audio API drone & harmonic chimes
+      let audioCtx = null;
+      let masterGain = null;
+      let droneFilter = null;
+      let droneGain = null;
+      let oscA = null;
+      let oscB = null;
+      let audioEnabled = false;
+
+      function ensureAudioReady() {
+        try {
+          if (audioCtx) {
+            if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+            return;
+          }
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContext) return;
+
+          audioCtx = new AudioContext();
+          masterGain = audioCtx.createGain();
+          masterGain.gain.value = 0;
+          masterGain.connect(audioCtx.destination);
+
+          droneFilter = audioCtx.createBiquadFilter();
+          droneFilter.type = 'lowpass';
+          droneFilter.frequency.value = 220;
+          droneFilter.Q.value = 2.2;
+
+          droneGain = audioCtx.createGain();
+          droneGain.gain.value = 0.26;
+
+          oscA = audioCtx.createOscillator();
+          oscA.type = 'sine';
+          oscA.frequency.value = 110;
+
+          oscB = audioCtx.createOscillator();
+          oscB.type = 'triangle';
+          oscB.frequency.value = 164.81;
+
+          oscA.connect(droneFilter);
+          oscB.connect(droneFilter);
+          droneFilter.connect(droneGain);
+          droneGain.connect(masterGain);
+
+          oscA.start();
+          oscB.start();
+        } catch {
+          // Ignore audio initialization restrictions
+        }
+      }
+
+      function triggerChime(intensity) {
+        if (!audioEnabled || !audioCtx || audioCtx.state !== 'running') return;
+        try {
+          const now = audioCtx.currentTime;
+          const scale = [440, 523.25, 659.25, 783.99, 880, 1046.5];
+          const freq = scale[Math.floor(Math.random() * scale.length)];
+
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq * (0.98 + intensity * 0.08), now);
+
+          const peak = Math.min(0.08, 0.015 + intensity * 0.045);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.exponentialRampToValueAtTime(peak, now + 0.025);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
+
+          osc.connect(gain);
+          gain.connect(masterGain);
+          osc.start(now);
+          osc.stop(now + 1.4);
+        } catch {
+          // Ignore transient Web Audio errors
+        }
+      }
+
+      function updateAudio(speedNorm) {
+        if (!audioCtx || !masterGain) return;
+        try {
+          const now = audioCtx.currentTime;
+          const targetMaster = audioEnabled ? 0.55 : 0.0001;
+          masterGain.gain.setTargetAtTime(targetMaster, now, 0.12);
+
+          if (audioEnabled) {
+            droneFilter.frequency.setTargetAtTime(180 + speedNorm * 1400, now, 0.1);
+            oscA.frequency.setTargetAtTime(110 + speedNorm * 38, now, 0.12);
+            oscB.frequency.setTargetAtTime(164.81 + speedNorm * 55, now, 0.12);
+            droneGain.gain.setTargetAtTime(0.18 + speedNorm * 0.22, now, 0.12);
+          }
+        } catch {
+          // Ignore audio parameter errors
+        }
+      }
+
+      // Pointer drag handlers
+      canvas.addEventListener('pointerdown', (e) => {
+        isDragging = true;
+        calmTargetActive = false;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        lastTime = performance.now();
+        canvas.setPointerCapture(e.pointerId);
+        spawnRipple(e.clientX, e.clientY, 0.75);
+        ensureAudioReady();
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        const now = performance.now();
+        const dt = Math.max(8, now - lastTime);
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+
+        const sensitivity = 0.0062;
+        const nextVelY = dx * sensitivity;
+        const nextVelX = -dy * sensitivity;
+
+        rotY += nextVelY;
+        rotX += nextVelX;
+
+        velY = velY * 0.35 + nextVelY * 0.65;
+        velX = velX * 0.35 + nextVelX * 0.65;
+
+        const speed = Math.hypot(dx, dy) / dt;
+        trail.push({
+          x: e.clientX,
+          y: e.clientY,
+          r: Math.min(28, 7 + speed * 14),
+          alpha: Math.min(0.45, 0.14 + speed * 0.25)
+        });
+        if (trail.length > 26) trail.shift();
+
+        lastX = e.clientX;
+        lastY = e.clientY;
+        lastTime = now;
+      });
+
+      function endDrag() {
+        if (!isDragging) return;
+        isDragging = false;
+        const mag = Math.hypot(velX, velY);
+        if (mag > 0.03) {
+          spawnRipple(width * 0.5, height * 0.5, Math.min(1.5, mag * 14));
+          triggerChime(Math.min(1, mag * 16));
+        }
+      }
+
+      canvas.addEventListener('pointerup', endDrag);
+      canvas.addEventListener('pointercancel', endDrag);
+
+      // Dock controls
+      soundBtn.addEventListener('click', () => {
+        audioEnabled = !audioEnabled;
+        soundBtn.setAttribute('aria-pressed', String(audioEnabled));
+        soundIconOff.style.display = audioEnabled ? 'none' : 'block';
+        soundIconOn.style.display = audioEnabled ? 'block' : 'none';
+        if (audioEnabled) {
+          ensureAudioReady();
+          triggerChime(0.5);
+        }
+      });
+
+      modeBtn.addEventListener('click', () => {
+        modeIndex = (modeIndex + 1) % MODES.length;
+        const label = MODES[modeIndex];
+        modeLabel.textContent = label;
+        modeBtn.setAttribute('aria-label', `Switch sphere mode: ${label}`);
+        modeBtn.title = `Mode: ${label}`;
+        modeDots.forEach((dot, idx) => dot.classList.toggle('is-active', idx === modeIndex));
+        spawnRipple(width * 0.5, height * 0.5, 0.65);
+        triggerChime(0.35);
+      });
+
+      calmBtn.addEventListener('click', () => {
+        calmTargetActive = true;
+        spawnRipple(width * 0.5, height * 0.5, 0.45);
+        triggerChime(0.2);
+      });
+
+      // Interpolate cyan -> violet -> amber palette
+      function samplePalette(t, alpha = 1) {
+        const clamped = Math.max(0, Math.min(1, t));
+        let r, g, b;
+        if (clamped < 0.5) {
+          const k = clamped * 2;
+          r = 94 + (167 - 94) * k;
+          g = 234 + (139 - 234) * k;
+          b = 212 + (250 - 212) * k;
+        } else {
+          const k = (clamped - 0.5) * 2;
+          r = 167 + (251 - 167) * k;
+          g = 139 + (191 - 139) * k;
+          b = 250 + (36 - 250) * k;
+        }
+        return `rgba(${r | 0}, ${g | 0}, ${b | 0}, ${alpha.toFixed(3)})`;
+      }
+
+      function rotateVec(v, cx, sx, cy, sy) {
+        const x1 = v.x * cy + v.z * sy;
+        const z1 = -v.x * sy + v.z * cy;
+        const y2 = v.y * cx - z1 * sx;
+        const z2 = v.y * sx + z1 * cx;
+        return { x: x1, y: y2, z: z2 };
+      }
+
+      function project(v, radius, dispersion) {
+        const scale = 1 + dispersion * 0.14;
+        const fov = 620;
+        const depth = fov / (fov - v.z * radius * scale);
+        return {
+          x: width * 0.5 + v.x * radius * scale * depth,
+          y: height * 0.5 + v.y * radius * scale * depth,
+          z: v.z,
+          scale: depth
+        };
+      }
+
+      const startTime = performance.now();
+      let lastChimeTime = 0;
+
+      // Main 60fps render loop
+      function frame(now) {
+        const elapsed = (now - startTime) * 0.001;
+        const breath = prefersReducedMotion ? 0 : Math.sin(elapsed * 1.15) * 0.035;
+        const radius = sphereRadius * (1 + breath);
+
+        if (!isDragging) {
+          if (calmTargetActive) {
+            const targetY = 0.0038;
+            const targetX = 0.0012;
+            velY += (targetY - velY) * 0.025;
+            velX += (targetX - velX) * 0.025;
+            if (Math.hypot(velY - targetY, velX - targetX) < 0.0004) {
+              calmTargetActive = false;
+            }
+          } else {
+            const friction = 0.968;
+            velX *= friction;
+            velY *= friction;
+            velY += (0.0028 - velY) * 0.003;
+            velX += (0.0006 - velX) * 0.003;
+          }
+          rotX += velX;
+          rotY += velY;
+        }
+
+        const speed = Math.hypot(velX, velY);
+        smoothSpeed += (speed - smoothSpeed) * 0.08;
+        const speedNorm = Math.min(1, smoothSpeed / 0.065);
+
+        if (speedNorm > 0.55 && now - lastChimeTime > 650) {
+          triggerChime(speedNorm);
+          lastChimeTime = now;
+        }
+
+        updateAudio(speedNorm);
+
+        ctx.fillStyle = '#0D0F14';
+        ctx.fillRect(0, 0, width, height);
+
+        // Ambient radial aura
+        const auraGrad = ctx.createRadialGradient(
+          width * 0.5, height * 0.5, radius * 0.1,
+          width * 0.5, height * 0.5, radius * (1.75 + speedNorm * 0.45)
+        );
+        auraGrad.addColorStop(0, samplePalette(speedNorm, 0.22 + speedNorm * 0.18));
+        auraGrad.addColorStop(0.55, samplePalette((speedNorm + 0.25) % 1, 0.06 + speedNorm * 0.06));
+        auraGrad.addColorStop(1, 'rgba(13, 15, 20, 0)');
+        ctx.fillStyle = auraGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // Pointer trails
+        for (let i = 0; i < trail.length; i++) {
+          const t = trail[i];
+          const ratio = (i + 1) / trail.length;
+          const g = ctx.createRadialGradient(t.x, t.y, 0, t.x, t.y, t.r);
+          g.addColorStop(0, samplePalette(speedNorm, t.alpha * ratio));
+          g.addColorStop(1, 'rgba(13, 15, 20, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+          ctx.fill();
+          t.alpha *= 0.94;
+        }
+
+        // Expanding ripples
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const rp = ripples[i];
+          rp.radius += (rp.maxRadius - rp.radius) * 0.06 + 1.4;
+          rp.alpha *= 0.955;
+          if (rp.alpha < 0.015) {
+            ripples.splice(i, 1);
+            continue;
+          }
+          ctx.strokeStyle = samplePalette(Math.min(1, speedNorm + rp.hueShift * 0.4), rp.alpha);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, rp.radius, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        const cx = Math.cos(rotX);
+        const sx = Math.sin(rotX);
+        const cy = Math.cos(rotY);
+        const sy = Math.sin(rotY);
+
+        if (modeIndex === 0) {
+          // Particles mode
+          const projected = [];
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            const p = particles[i];
+            const disp = 1 + speedNorm * 0.16 * Math.sin(elapsed * 2.5 + p.phase);
+            const rv = rotateVec({ x: p.x * disp, y: p.y * disp, z: p.z * disp }, cx, sx, cy, sy);
+            const pr = project(rv, radius, speedNorm * 0.35);
+            pr.size = p.size;
+            projected.push(pr);
+          }
+          projected.sort((a, b) => a.z - b.z);
+
+          for (let i = 0; i < projected.length; i++) {
+            const pr = projected[i];
+            const depthAlpha = Math.max(0.12, (pr.z + 1.1) * 0.46);
+            const colorMix = (speedNorm * 0.78 + (pr.z + 1) * 0.14) % 1;
+            ctx.fillStyle = samplePalette(colorMix, depthAlpha);
+            ctx.beginPath();
+            ctx.arc(pr.x, pr.y, pr.size * pr.scale * (0.9 + speedNorm * 0.35), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (modeIndex === 1) {
+          // Wireframe mode
+          const verts = rawVerts.map((v) => project(rotateVec(v, cx, sx, cy, sy), radius, speedNorm * 0.12));
+
+          ctx.lineWidth = 1.35 + speedNorm * 0.9;
+          for (let i = 0; i < icoEdges.length; i++) {
+            const [a, b] = icoEdges[i];
+            const va = verts[a];
+            const vb = verts[b];
+            const avgZ = (va.z + vb.z) * 0.5;
+            ctx.strokeStyle = samplePalette((speedNorm * 0.85 + (avgZ + 1) * 0.15) % 1, Math.max(0.14, (avgZ + 1.1) * 0.42));
+            ctx.beginPath();
+            ctx.moveTo(va.x, va.y);
+            ctx.lineTo(vb.x, vb.y);
+            ctx.stroke();
+          }
+
+          for (let i = 0; i < verts.length; i++) {
+            const v = verts[i];
+            ctx.fillStyle = samplePalette(speedNorm, Math.max(0.25, (v.z + 1.1) * 0.5));
+            ctx.beginPath();
+            ctx.arc(v.x, v.y, (3.6 + speedNorm * 2.2) * v.scale, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else {
+          // Liquid mode
+          const bands = 14;
+          for (let b = 0; b < bands; b++) {
+            const lat = -0.92 + (b / (bands - 1)) * 1.84;
+            const ringR = Math.sqrt(Math.max(0, 1 - lat * lat));
+            const segments = 48;
+            const pts = [];
+
+            for (let s = 0; s <= segments; s++) {
+              const ang = (s / segments) * Math.PI * 2;
+              const wave = 1 + Math.sin(ang * 3 + elapsed * (1.8 + speedNorm * 5) + b * 0.4) * (0.025 + speedNorm * 0.045);
+              pts.push(project(rotateVec({ x: Math.cos(ang) * ringR * wave, y: lat, z: Math.sin(ang) * ringR * wave }, cx, sx, cy, sy), radius, speedNorm * 0.1));
+            }
+
+            ctx.strokeStyle = samplePalette((speedNorm * 0.7 + b / bands * 0.35) % 1, 0.28 + speedNorm * 0.22);
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            for (let s = 0; s < pts.length; s++) {
+              if (s === 0) ctx.moveTo(pts[s].x, pts[s].y);
+              else ctx.lineTo(pts[s].x, pts[s].y);
+            }
+            ctx.stroke();
+          }
+
+          const coreGrad = ctx.createRadialGradient(
+            width * 0.5 - radius * 0.32,
+            height * 0.5 - radius * 0.34,
+            radius * 0.05,
+            width * 0.5,
+            height * 0.5,
+            radius * 1.05
+          );
+          coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+          coreGrad.addColorStop(0.32, samplePalette(speedNorm, 0.24));
+          coreGrad.addColorStop(0.78, samplePalette((speedNorm + 0.45) % 1, 0.12));
+          coreGrad.addColorStop(1, 'rgba(13, 15, 20, 0)');
+          ctx.fillStyle = coreGrad;
+          ctx.beginPath();
+          ctx.arc(width * 0.5, height * 0.5, radius * 1.04, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
