@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Bioluminescent Sphere</title>
+  <title>Vespera · Bioluminescent Sphere</title>
   <style>
     :root {
       --bg: #0D0F14;
@@ -303,6 +303,10 @@
       let droneGain = null;
       let oscA = null;
       let oscB = null;
+      let subOsc = null;
+      let lfoOsc = null;
+      let lfoGain = null;
+      let airGain = null;
       let audioEnabled = false;
 
       function ensureAudioReady() {
@@ -321,27 +325,72 @@
 
           droneFilter = audioCtx.createBiquadFilter();
           droneFilter.type = 'lowpass';
-          droneFilter.frequency.value = 220;
-          droneFilter.Q.value = 2.2;
+          droneFilter.frequency.value = 145;
+          droneFilter.Q.value = 1.1;
 
           droneGain = audioCtx.createGain();
-          droneGain.gain.value = 0.26;
+          droneGain.gain.value = 0.19;
+
+          // Warm atmospheric pad: D2 root, A2 fifth, and slow detuned shimmer
+          subOsc = audioCtx.createOscillator();
+          subOsc.type = 'sine';
+          subOsc.frequency.value = 73.42;
 
           oscA = audioCtx.createOscillator();
           oscA.type = 'sine';
-          oscA.frequency.value = 110;
+          oscA.frequency.value = 146.83;
 
           oscB = audioCtx.createOscillator();
-          oscB.type = 'triangle';
-          oscB.frequency.value = 164.81;
+          oscB.type = 'sine';
+          oscB.frequency.value = 220.0;
 
+          lfoOsc = audioCtx.createOscillator();
+          lfoOsc.type = 'sine';
+          lfoOsc.frequency.value = 0.08;
+          lfoGain = audioCtx.createGain();
+          lfoGain.gain.value = 36;
+          lfoOsc.connect(lfoGain);
+          lfoGain.connect(droneFilter.frequency);
+
+          // Soft filtered noise bed for a calm "breath/air" texture
+          const bufferSize = audioCtx.sampleRate * 2;
+          const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+          const data = noiseBuffer.getChannelData(0);
+          let b0 = 0, b1 = 0, b2 = 0;
+          for (let i = 0; i < bufferSize; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.99765 * b0 + white * 0.099046;
+            b1 = 0.96300 * b1 + white * 0.2965164;
+            b2 = 0.57000 * b2 + white * 1.0526913;
+            data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.04;
+          }
+          const noiseSource = audioCtx.createBufferSource();
+          noiseSource.buffer = noiseBuffer;
+          noiseSource.loop = true;
+
+          const airFilter = audioCtx.createBiquadFilter();
+          airFilter.type = 'bandpass';
+          airFilter.frequency.value = 420;
+          airFilter.Q.value = 0.6;
+
+          airGain = audioCtx.createGain();
+          airGain.gain.value = 0.08;
+
+          noiseSource.connect(airFilter);
+          airFilter.connect(airGain);
+          airGain.connect(masterGain);
+
+          subOsc.connect(droneFilter);
           oscA.connect(droneFilter);
           oscB.connect(droneFilter);
           droneFilter.connect(droneGain);
           droneGain.connect(masterGain);
 
+          subOsc.start();
           oscA.start();
           oscB.start();
+          lfoOsc.start();
+          noiseSource.start();
         } catch {
           // Ignore audio initialization restrictions
         }
@@ -351,23 +400,24 @@
         if (!audioEnabled || !audioCtx || audioCtx.state !== 'running') return;
         try {
           const now = audioCtx.currentTime;
-          const scale = [440, 523.25, 659.25, 783.99, 880, 1046.5];
+          // Soft D-major pentatonic / Lydian bell partials
+          const scale = [293.66, 329.63, 440.0, 587.33, 659.25];
           const freq = scale[Math.floor(Math.random() * scale.length)];
 
           const osc = audioCtx.createOscillator();
           const gain = audioCtx.createGain();
           osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq * (0.98 + intensity * 0.08), now);
+          osc.frequency.setValueAtTime(freq * (0.998 + intensity * 0.008), now);
 
-          const peak = Math.min(0.08, 0.015 + intensity * 0.045);
+          const peak = Math.min(0.036, 0.007 + intensity * 0.018);
           gain.gain.setValueAtTime(0.0001, now);
-          gain.gain.exponentialRampToValueAtTime(peak, now + 0.025);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
+          gain.gain.exponentialRampToValueAtTime(peak, now + 0.24);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.8);
 
           osc.connect(gain);
           gain.connect(masterGain);
           osc.start(now);
-          osc.stop(now + 1.4);
+          osc.stop(now + 3.9);
         } catch {
           // Ignore transient Web Audio errors
         }
@@ -377,14 +427,16 @@
         if (!audioCtx || !masterGain) return;
         try {
           const now = audioCtx.currentTime;
-          const targetMaster = audioEnabled ? 0.55 : 0.0001;
-          masterGain.gain.setTargetAtTime(targetMaster, now, 0.12);
+          const targetMaster = audioEnabled ? 0.42 : 0.0001;
+          masterGain.gain.setTargetAtTime(targetMaster, now, 0.35);
 
           if (audioEnabled) {
-            droneFilter.frequency.setTargetAtTime(180 + speedNorm * 1400, now, 0.1);
-            oscA.frequency.setTargetAtTime(110 + speedNorm * 38, now, 0.12);
-            oscB.frequency.setTargetAtTime(164.81 + speedNorm * 55, now, 0.12);
-            droneGain.gain.setTargetAtTime(0.18 + speedNorm * 0.22, now, 0.12);
+            droneFilter.frequency.setTargetAtTime(135 + speedNorm * 320, now, 0.45);
+            subOsc.frequency.setTargetAtTime(73.42 + speedNorm * 2.5, now, 0.6);
+            oscA.frequency.setTargetAtTime(146.83 + speedNorm * 6, now, 0.55);
+            oscB.frequency.setTargetAtTime(220.0 + speedNorm * 10, now, 0.55);
+            droneGain.gain.setTargetAtTime(0.18 + speedNorm * 0.08, now, 0.4);
+            if (airGain) airGain.gain.setTargetAtTime(0.07 + speedNorm * 0.05, now, 0.5);
           }
         } catch {
           // Ignore audio parameter errors
@@ -547,7 +599,7 @@
         smoothSpeed += (speed - smoothSpeed) * 0.08;
         const speedNorm = Math.min(1, smoothSpeed / 0.065);
 
-        if (speedNorm > 0.55 && now - lastChimeTime > 650) {
+        if (speedNorm > 0.72 && now - lastChimeTime > 1650) {
           triggerChime(speedNorm);
           lastChimeTime = now;
         }
